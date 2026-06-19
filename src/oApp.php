@@ -19,7 +19,8 @@ class oApp {
 		$this->dsn='';
 		$this->oData= [];
 		$this->bulksql = [];
-		$this->exec_bulk_sql=[];
+		$this->result_bulk_sql=[];
+		$this->bulk_sql_error=[];
 
 		set_exception_handler(function($e) {
     	 	http_response_code(200);
@@ -197,7 +198,7 @@ class oApp {
 				array_push($response,$brs);
 			}
 		} 
-		return 	 json_encode($response);
+		return $response;
 	}else
 	{
 		return "Gagale konek ke servers";
@@ -252,8 +253,10 @@ class oApp {
 
 	public function ptable_to_xml($oData)
 	{
+	  
 	  $nomor=1;
-	  $xml = new SimpleXMLElement('<table/>');
+	  
+	  $xml = new \SimpleXMLElement('<table/>');
 	  forEach($oData as $key=>$val)
 		{
 			$row = $xml->addChild("row");  
@@ -321,5 +324,196 @@ class oApp {
 			$this->link->query($sql );
 		}
 	}
+
+
+	public function arrayToXml(array $data, string $root = 'root', string $itemName = 'item'): string
+    {
+        $xml = new \SimpleXMLElement("<?xml version=\"1.0\" encoding=\"UTF-8\"?><$root/>");
+		
+		if (!empty($data) && !is_array(reset($data))) {
+			$data = [$data]; // Paksa bungkus menjadi array 2 dimensi
+		}
+
+        $this->buildXml($data, $xml, $itemName);
+
+        return trim($xml->asXML());
+    }
+
+    private function buildXml($data, &$xml, $itemName)
+    {
+        foreach ($data as $key => $value) {
+
+            // handle numeric index
+            if (is_numeric($key)) {
+                $key = $itemName;
+            }
+
+            // sanitize tag
+            $key = preg_replace('/[^a-zA-Z0-9_\-]/', '', $key);
+
+            if (is_array($value)) {
+
+                $subnode = $xml->addChild($key);
+                $this->buildXml($value, $subnode, $itemName);
+
+            } else {
+
+                // handle boolean
+                if (is_bool($value)) {
+                    $value = $value ? 'true' : 'false';
+                }
+
+                // handle null
+                if (is_null($value)) {
+                    $value = '';
+                }
+
+                $xml->addChild($key, htmlspecialchars((string)$value));
+            }
+        }
+    }
+	public function addBulksql($sql)
+	{
+		$this->bulksql[] = ["sql"=>$sql,"status"=>"","error"=>"","roweffec"=>0];
+	}
+	public function addBulk_error_sql($sql)
+	{
+		$this->bulk_sql_error[] = $sql;
+	}
+	public function clearBulksql()
+	{
+		$this->bulksql=[];
+	}
+	public function addExecBulksql($sql=null)
+	{
+		$this->result_bulk_sql[]= $sql;
+	}
+	
+	public function exec_bulk_sql($oBulk=null)
+	{	
+		// Jika $oBulk kosong/null, otomatis pakai $this->bulksql
+		$oBulk = $oBulk ?? $this->bulksql;
+		$this->bulk_sql_error=[];
+		
+		$lSuccess = true;
+		if ( is_array($oBulk) )
+		{
+			if (  $this->connect() )
+			{
+				try{
+					
+					$this->link->beginTransaction();
+					forEach($oBulk as $idx=>&$sql)
+					{
+						$result = $this->link->exec($sql["sql"]);
+						if ( $result === false ) 
+						{
+							$errorDetails = $this->link->errorInfo();
+							$sql["error"]="Terjadi kesalahan ".$errorDetails[2];
+							$lSuccess = false;
+							$this->addExecBulksql($sql);
+							break;
+							
+						}else						
+						{
+							$sql["status"]="Success";
+							$sql["roweffec"] = $result;
+							$this->addExecBulksql($sql);
+						}
+						
+					}
+					
+					if ( $lSuccess ) 
+					{
+						$this->link->commit();
+					}else
+					{
+						if ($this->link->inTransaction())
+						{
+							$this->link->rollback();
+						}
+					}
+				}catch (\Exception $e) 
+				{ 
+					$lSuccess = false;
+					if (isset($sql)) {
+						$sql["error"] = $e->getMessage();
+						$this->addBulk_error_sql($sql);
+					}
+					if ($this->link->inTransaction()) {
+						$this->link->rollback();
+					}
+				}
+			}else
+			{
+				$lSuccess = false;
+			}
+			 
+		}else
+		{
+			$lSuccess = false;
+		}
+		 
+		
+		$this->clearBulksql();
+		
+		return $lSuccess ;
+	}
+	
+	
+	
+	public function load_table_schema($tb='')
+	{
+		if ( $this->connect() )
+		{
+			$sql = "select column_name,data_type,character_maximum_length,numeric_precision,numeric_scale,column_key
+			FROM INFORMATION_SCHEMA.COLUMNS WHERE  TABLE_NAME ='$tb' AND TABLE_SCHEMA = DATABASE()
+			"; 
+			
+			$oTbles = $this->ptable_to_array($sql);
+			
+			$xml = new \SimpleXMLElement("<?xml version=\"1.0\" encoding=\"UTF-8\"?><table/>");
+			forEach($oTbles as $keys=>$vals)
+			{
+				$tdcols = $xml->addChild('row');
+				$tdcols->addChild('fields', htmlspecialchars($vals["column_name"] ?? ''));
+				$tdcols->addChild('type', htmlspecialchars($vals["data_type"] ?? ''));
+				$tdcols->addChild('nwidth', htmlspecialchars((string)($vals["character_maximum_length"] ?? 0)));
+				$tdcols->addChild('numscale', htmlspecialchars((string)($vals["numeric_precision"] ?? 0)));
+				$tdcols->addChild('decimals', htmlspecialchars((string)($vals["numeric_scale"] ?? 0)));
+				
+			}
+	 
+			return trim($xml->asXML());
+		}else
+		{
+			return false ;
+		}
+		 
+	}
+	
+	public function get_external_data($cUrl=null)
+	{
+		$oCurl = curl_init();
+		curl_setopt($oCurl,CURLOPT_URL,$cUrl);
+		curl_setopt($oCurl, CURLOPT_RETURNTRANSFER, true); 
+		$response = curl_exec($oCurl);
+		if (curl_errno($oCurl)) {
+			$rsp["status"] = 0;
+			$rsp["message"] = curl_error($oCurl);
+			$rsp["data"]= [];
+
+		}else
+		{
+			$rsp["status"] = 1;
+			$rsp["messagege"] = "Success";
+			$rsp["data"]= json_decode($response, true);
+			
+		}
+		curl_close($oCurl);
+
+	}
+	 
+	
 
 } #ENd of Classs
