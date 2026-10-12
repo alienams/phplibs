@@ -1,14 +1,20 @@
 <?php 
-namespace libams;
+namespace Libams;
 
 use \PDO; //wajib jika menggunakan PDO connection
 
 class oApp {
-
+	
+	private $schemaCache = [];
+	private $methods;
+	public  $link;
+ 
+ 
+	
 
 	public function __construct($idapp='',$host='127.0.0.1',$udb='root',$pwddb='',$db='',$port='3306',$setmem='128M') 
 	{
-		$this->link = 0;
+	 
 		$this->cSql = '';
 		$this->host=$host;
 		$this->port=$port;
@@ -56,9 +62,12 @@ class oApp {
 	{
 		return phpversion()." Ready " ;
 	}
-
+	
 	public  function connect()
 	{
+		if ($this->link instanceof PDO) {
+			return true;
+		}
 		try 
 		{
 			$this->dsn="mysql:dbname=".$this->db.";host=".$this->host.";charset=utf8";
@@ -69,96 +78,80 @@ class oApp {
 				PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC // Ambil data sebagai array asosiatif
 			]);
 
-		return true;
+			return true;
 
 		}catch (PDOException $e) 
 		{ 
-			 return false;
+			throw new Exception("Gagal koneksi ke database: " . $e->getMessage());
+			return false;
 		}
 	}
 
+
 	public function to_sql($nametable,$mode_operation,$array,$txtcriteria)
 	{
-		if ( $this->connect() ) 
-		{
-			$sql = "show columns from ".$nametable;
-			$rq = $this->link->query($sql);
-			$rcv = $array;
-			$arraykeys = array_keys($array);
-			$nkolom = count($rcv);
+		$this->connect();
+		
+		// Mengamankan nama tabel dari SQL Injection manual
+		$nametable = preg_replace('/[^a-zA-Z0-9_]/', '', $nametable);
+		$sql = "show columns from ".$nametable;
+		$rq = $this->link->query($sql);
+		$rcv = $array;
+		$arraykeys = array_keys($array);
+		$nkolom = count($rcv);
 
-			switch($mode_operation)
-			{
-				case "ADD" :
+		switch($mode_operation) {
+			case "ADD" :
 				$cmm = "insert into ".$nametable."(";
 				$val = "(";
-				//while ($pointer_kolom = $rq->fetch_object()) //mysqli_fetch_object($rq)
-				while ($pointer_kolom = $rq->fetch(PDO::FETCH_OBJ)) //mysqli_fetch_object($rq)
-				{
-					for ($look = 0; $look < $nkolom ;$look++)
-					{
-						if ( strtolower(trim($pointer_kolom->Field)) == strtolower(trim($arraykeys[$look])) )
-						{
+				while ($pointer_kolom = $rq->fetch(PDO::FETCH_OBJ)) {
+					for ($look = 0; $look < $nkolom ;$look++) {
+						if ( strtolower(trim($pointer_kolom->Field)) == strtolower(trim($arraykeys[$look])) ) {
 							$cmm .= $pointer_kolom->Field.",";
-							$val .=  "'".$rcv[$arraykeys[$look]]."',";
+							// Menggunakan quote() pdo agar input aman dari SQL Injection
+							$val .=  $this->link->quote($rcv[$arraykeys[$look]]).",";
 						} 
 					} 
-
 				}
 				$cmm = substr($cmm,0,strlen($cmm)-1).")values";
 				$val = substr($val,0,strlen($val)-1).")";
 				$cmm .= $val ;
 				break ;
 
-				
-
-				case "UPDATE":
+			case "UPDATE":
 				$cmm = "update ".$nametable." set ";
-				while ($pointer_kolom = $rq->fetch(PDO::FETCH_OBJ)) //mysqli_fetch_object($rq)
-				{
-					for ($look = 0; $look < $nkolom ;$look++)
-					{
-						if ( strtolower(trim($pointer_kolom->Field)) == strtolower(trim($arraykeys[$look])) )
-						{
-							$cmm .=  $pointer_kolom->Field."="."'".$rcv[$arraykeys[$look]]."',";
+				while ($pointer_kolom = $rq->fetch(PDO::FETCH_OBJ)) {
+					for ($look = 0; $look < $nkolom ;$look++) {
+						if ( strtolower(trim($pointer_kolom->Field)) == strtolower(trim($arraykeys[$look])) ) {
+							$cmm .=  $pointer_kolom->Field."=".$this->link->quote($rcv[$arraykeys[$look]]).",";
 						} 
 					}
 				}
 				$cmm = substr($cmm,0,strlen($cmm)-1)." where ".$txtcriteria;
 				break;
 
-				
-				case "DELETE":
+			case "DELETE":
 				$cmm = "delete from  ".$nametable." where ".$txtcriteria;
 				break;
 				
-			
-				case "OPT":
+			case "OPT":
 				$cmm = "";
-				while ($pointer_kolom = $rq->fetch(PDO::FETCH_OBJ)) //mysqli_fetch_object($rq)
-				{
-					for ($look = 0; $look < $nkolom ;$look++)
-					{
-						if ( $pointer_kolom->Field == $arraykeys[$look])
-						{
-						$cmm .=  $pointer_kolom->Field."="."'".$rcv[$arraykeys[$look]]."',";
+				while ($pointer_kolom = $rq->fetch(PDO::FETCH_OBJ)) {
+					for ($look = 0; $look < $nkolom ;$look++) {
+						if ( $pointer_kolom->Field == $arraykeys[$look]) {
+							$cmm .=  $pointer_kolom->Field."=".$this->link->quote($rcv[$arraykeys[$look]]).",";
 						}
 					}
 				}
 				$cmm = substr($cmm,0,strlen($cmm)-1);
 				break;
 
-				default :
+			default :
 				$cmm = "select 'error sql command' as pesan";
 				break;
-			}
-			return $cmm; #Result query
-		}else
-		{
-			return "Koneksi ke server gagal";
 		}
-
-	} #end to_sql 
+		return $cmm;
+	} 
 
 	public function build_sql_bulk()
 	{
@@ -177,6 +170,9 @@ class oApp {
 				{
 					array_push($response,$brs);
 				}
+				// Baris ini akan membersihkan sisa result set dari MySQL 
+				// sehingga koneksi database tidak terkunci (mencegah out of sync).
+				$rest->closeCursor(); 
 			} 
 			return 	 $response;
 		}else
@@ -221,23 +217,35 @@ class oApp {
 					$nloop ++;
 				}
 			} 
-			return 	 $response;
+			$totaldata = count($response);
+
+			if ( $totaldata === 1 )
+				{
+					return 	 $response[0];
+				}elseif ( $totaldata > 1 )
+				{
+					return 	 $response;
+				}else{
+					return null ;
+				}
 		}else
 		{
-			return "Gagale konek ke servers";
+			return null;
 		}
 	} #end of myobj_table_to_object
 
 	public  function execute_sql($cSql)
 	{
-		$sresult = [];
+		$data = [];
 		try 
 		{
 			$this->connect();
 			$this->link->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 			$stmt = $this->link->prepare($cSql);
-			$stmt->execute();
-			$sresult=array("status"=>1,"msg"=>"Success","sql"=>$cSql);
+			$sresult = $stmt->execute();
+			// Mengambil semua baris data sebagai array asosiatif
+        	$data = $stmt->fetchAll(PDO::FETCH_ASSOC);
+			$sresult=array("status"=>1,"msg"=>"Success","result"=>$sresult,"data"=>$data) ;
 		}
 		catch (PDOException $e)
 		{
@@ -303,30 +311,33 @@ class oApp {
 
 	public function get_id_trx($iddoc='DOC',$kcabang='',$userid='WEB',$nlencounter=1)
 	{
-		if ( $this->connect() )
-		{
-			$sqlid = "select get_document_id('$iddoc','$kcabang','$userid',$nlencounter) as iddocument";
-			$ids = $this->ptable_to_object($sqlid) ;
+		$this->connect();
+		
+		// Menggunakan PDO::quote() untuk mencegah SQL Injection fatal pada value variabel
+		$iddoc_q = $this->link->quote($iddoc);
+		$kcabang_q = $this->link->quote($kcabang);
+		$userid_q = $this->link->quote($userid);
+		$nlencounter_q = (int)$nlencounter;
+
+		$sqlid = "select get_document_id($iddoc_q,$kcabang_q,$userid_q,$nlencounter_q) as iddocument";
+		$ids = $this->ptable_to_object($sqlid);
+		
+		if (!empty($ids) && isset($ids[0]->iddocument)) {
 			return $ids[0]->iddocument;
-			
-		}else
-		{
-			$resp = array("id"=>"","msg"=>"Gagal konek keserver","status"=>"0");
-			return json_encode($resp);
 		}
+
+		throw new Exception("Gagal mendapatkan ID Transaksi dari database.");
 	}
 
 	public function reset_trx_id($id='')
 	{
-		$sql = "delete from counterid where getid='$id'";
-		if ( $this->connect() )
-		{
-			$this->link->query($sql );
-		}
+		$this->connect();
+		$sql = "delete from counterid where getid='$id'"; 
+		$this->link->query($sql );
 	}
 
 
-	public function arrayToXml(array $data, string $root = 'root', string $itemName = 'item'): string
+	public function arrayToXml_old(array $data, string $root = 'root', string $itemName = 'item'): string
     {
         $xml = new \SimpleXMLElement("<?xml version=\"1.0\" encoding=\"UTF-8\"?><$root/>");
 		
@@ -338,6 +349,55 @@ class oApp {
 
         return trim($xml->asXML());
     }
+	
+	public function arrayToXml(array $data, string $root = 'root', string $itemName = 'item'): string
+	{
+		// 1. Inisialisasi XMLWriter
+		$writer = new \XMLWriter();
+		
+		// 2. Gunakan memory buffer untuk menampung string hasil secara streaming
+		$writer->openMemory();
+		
+		// 3. Set indentasi agar rapi (opsional)
+		$writer->setIndent(false);
+		
+		// 4. Mulai Dokumen XML
+		$writer->startDocument('1.0', 'UTF-8');
+		$writer->startElement($root); // Membuka tag <root>
+
+		// 5. Pastikan format array konsisten (2 Dimensi)
+		if (!empty($data) && !is_array(reset($data))) {
+			$data = [$data];
+		}
+
+		// 6. Loop data secara streaming (Sangat hemat memori!)
+		foreach ($data as $row) {
+			$writer->startElement($itemName); // Membuka tag <item>
+			
+			foreach ($row as $key => $value) {
+				// Tulis tag kolom secara dinamis (misal: <id>350</id>)
+				$writer->startElement($key);
+				
+				// Amankan nilai dari karakter khusus XML seperti &, <, >
+				$writer->text($value ?? ''); 
+				
+				$writer->endElement(); // Menutup tag kolom
+			}
+			
+			$writer->endElement(); // Menutup tag </item>
+			
+			// Trik Opsional: Jika data sangat besar (di atas 10rb baris), 
+			// Anda bisa melakukan echo dan mengosongkan buffer secara berkala di sini.
+		}
+
+		$writer->endElement(); // Menutup tag </root>
+		$writer->endDocument();
+
+		// 7. Ambil hasil string XML utuh dan kembalikan
+		return $writer->outputMemory();
+	}
+
+	
 
     private function buildXml($data, &$xml, $itemName)
     {
@@ -389,76 +449,72 @@ class oApp {
 		$this->result_bulk_sql[]= $sql;
 	}
 	
-	public function exec_bulk_sql($oBulk=null)
+	public function exec_bulk_sql($oBulk = null)
 	{	
 		// Jika $oBulk kosong/null, otomatis pakai $this->bulksql
 		$oBulk = $oBulk ?? $this->bulksql;
-		$this->bulk_sql_error=[];
+		$this->bulk_sql_error = [];
 		
-		$lSuccess = true;
-		if ( is_array($oBulk) )
-		{
-			if (  $this->connect() )
-			{
-				try{
-					
-					$this->link->beginTransaction();
-					forEach($oBulk as $idx=>&$sql)
-					{
-						$result = $this->link->exec($sql["sql"]);
-						if ( $result === false ) 
-						{
-							$errorDetails = $this->link->errorInfo();
-							$sql["error"]="Terjadi kesalahan ".$errorDetails[2];
-							$lSuccess = false;
-							$this->addExecBulksql($sql);
-							break;
-							
-						}else						
-						{
-							$sql["status"]="Success";
-							$sql["roweffec"] = $result;
-							$this->addExecBulksql($sql);
-						}
-						
-					}
-					
-					if ( $lSuccess ) 
-					{
-						$this->link->commit();
-					}else
-					{
-						if ($this->link->inTransaction())
-						{
-							$this->link->rollback();
-						}
-					}
-				}catch (\Exception $e) 
-				{ 
-					$lSuccess = false;
-					if (isset($sql)) {
-						$sql["error"] = $e->getMessage();
-						$this->addBulk_error_sql($sql);
-					}
-					if ($this->link->inTransaction()) {
-						$this->link->rollback();
-					}
+		if (!is_array($oBulk) || empty($oBulk)) {
+			throw new \Exception("Data bulk SQL kosong atau bukan berupa array.");
+		}
+
+		// Pastikan koneksi database berhasil (jika gagal, otomatis memicu global handler)
+		$this->connect();
+		
+		try {
+			// Mulai transaksi database
+			$this->link->beginTransaction();
+			
+			foreach ($oBulk as $idx => &$sql) {
+				// PDO::exec akan otomatis melempar Exception jika query gagal/salah sintaks
+				$result = $this->link->exec($sql["sql"]);
+				
+				// Baris di bawah ini hanya berjalan jika query BERHASIL
+				$sql["status"] = "Success";
+				$sql["roweffec"] = $result;
+				
+				// Pastikan method ini ada di class Anda
+				if (method_exists($this, 'addExecBulksql')) {
+					$this->addExecBulksql($sql);
 				}
-			}else
-			{
-				$lSuccess = false;
 			}
-			 
-		}else
-		{
+			
+			// Jika semua query sukses tanpa error, simpan permanen ke database
+			$this->link->commit();
+			$lSuccess = true;
+
+		} catch (\Exception $e) { 
+			// JIKA TERJADI ERROR: Batalkan semua perubahan yang sempat masuk
+			if ($this->link instanceof \PDO && $this->link->inTransaction()) {
+				$this->link->rollback();
+			}
+
 			$lSuccess = false;
+			
+			// Catat detail error ke log internal jika variabel $sql tersedia
+			if (isset($sql)) {
+				$sql["error"] = $e->getMessage();
+				if (method_exists($this, 'addBulk_error_sql')) {
+					$this->addBulk_error_sql($sql);
+				}
+			}
+
+			// LEMPAR ERROR KE PENGENDALI UTAMA (Construct)
+			// Ini wajib agar browser langsung menampilkan JSON error yang rapi
+			throw new \Exception("Gagal mengeksekusi Bulk SQL. Alasan: " . $e->getMessage());
 		}
 		 
+		// Bersihkan array bulk setelah selesai
+		if (method_exists($this, 'clearBulksql')) {
+			$this->clearBulksql();
+		} else {
+			$this->bulksql = []; // fallback jika fungsi clear tidak ada
+		}
 		
-		$this->clearBulksql();
-		
-		return $lSuccess ;
+		return $lSuccess;
 	}
+
 	
 	
 	
@@ -513,7 +569,180 @@ class oApp {
 		curl_close($oCurl);
 		return $rsp;
 	}
-	 
 	
-
+	
+	public function table_scheme($table=null)
+	{
+		
+		$fields = $this->ptable_to_array("describe $table");
+		$x = $this->schemaCache[$table] = array_keys($fields);
+		
+		return $x;
+	}
+	
+	public function __get($tbname)
+	{
+		$this->connect();
+		return new tbModels($this->link , $tbname);
+	}
 } #ENd of Classs
+
+
+class tbModels{
+	private $link ;
+	private $tbname ;
+	private $keyprimary ;
+	private $Keyuniq; 
+	
+	// Tambahkan properti command agar terdaftar di kelas
+    private string $primaryCommand;
+    private string $UniqCommand;
+
+
+
+	public function  __construct($nlink,$tbnames)
+	{
+		$this->primaryCommand="SHOW KEYS FROM $tbnames WHERE Key_name = 'PRIMARY'";
+		$this->UniqCommand ="SHOW INDEX FROM $tbnames WHERE Non_unique = 0 AND Key_name != 'PRIMARY'";
+		$this->tbname = $tbnames;
+		$this->link = $nlink;
+
+		#//ambil kolom primary 
+		$getColsPrimary = $this->link->query($this->primaryCommand);
+		$fetch_col_primary = $getColsPrimary->fetchAll(PDO::FETCH_ASSOC);
+		$this->keyprimary = array_column($fetch_col_primary,'Column_name');
+
+		//Ambil column uniq jika ada 
+		$getColUniq = $this->link->query($this->UniqCommand);
+		$fetch_col_uniq = $getColUniq->fetchAll(PDO::FETCH_ASSOC);
+		$this->Keyuniq = array_column($fetch_col_uniq,'Column_name');
+
+	}
+
+	public function add(array $data,$onDuplicate = False)
+	{
+		if (empty($data)) return false;
+
+		//Ini penting jika data yang dikirm hanya satu agar tidak error
+		if (!isset($data[0]) || !is_array($data[0])) {
+        	$data = [$data];
+    	}
+		$namakolom = array_keys($data[0]);
+		$jumlahkolom = count($namakolom);
+		$genKolom = implode(",",$namakolom);
+		$placehplder = implode(",",array_map(fn($k) => ':'.$k,$namakolom));
+		$sql = "insert into {$this->tbname} ($genKolom) values ($placehplder) ";
+
+		if ( $onDuplicate )
+			{
+				$sql .="on duplicate key update ";
+				$setCols = [];
+				forEach($namakolom as $cols)
+				{
+					$setCols[] = "{$cols} = values({$cols})" ;
+				}
+				$sql .=" ".implode(", ",$setCols);
+			}
+		 
+		return $this->executesql($sql,$data);
+		 
+	}
+
+	public function update(array $data,$where ='')
+	{
+		if (empty($data)) return false;
+
+		//Ini penting jika data yang dikirm hanya satu agar tidak error
+		if (!isset($data[0]) || !is_array($data[0])) {
+        	$data = [$data];
+    	}
+		
+		if ( empty($where) )
+			{
+				 
+				if ( count($this->keyprimary) > 0 )
+				{
+					foreach($this->keyprimary as $wkey)
+						{
+							//unset($data[0][$wkey]);
+							$where .= $wkey.'= :'.$wkey.' and ';
+						}
+					 
+				}elseif ( count($this->Keyuniq) > 0 )
+				{
+					 foreach($this->Keyuniq as $wkey)
+						{
+							//unset($data[0][$wkey]);
+							$where .= $wkey.'=  :old_'.$wkey.' and ';
+						}
+
+				}else
+				{
+					$where = "";
+				}
+
+				//potong kata end diakhir sqlcommand
+				$where = rtrim(trim($where),"and");
+			}
+
+		$cols = array_keys($data[0]);
+		$updcols = [];
+		forEach($cols  as $ckey)
+		{
+			$updcols[] = $ckey.'=:'.$ckey;
+		}
+		$csql = "UPDATE {$this->tbname}  set ".implode(",",$updcols)." where  {$where}";
+		if ( !empty($where) )
+		{
+			$ste = $this->link->prepare($csql);	
+			forEach($data as $rows)
+			{
+				$execid = $ste->execute($rows);
+			}
+			
+		}else
+		{
+			$execid = -10;
+		}
+		return $execid  ;
+	}
+
+	public function delete($criteria = '',array $oData)
+	{
+		$csql = "delete from {$this->tbname} where {$criteria} ";
+		$ste = $this->link->prepare($csql);	
+		$execid = $ste->execute($oData);
+		return $execid ;
+
+	}
+
+	public function getData($cColumn = '*',$where = '',$cOptions = '')
+	{
+		$sql = "select {cColumn} from {$this->tbname}";
+
+		if ( !empty($where) )
+			{
+				$sql .=' where  {$where}';
+			}
+		$sql .= ' {cOptions}';
+		return $sql;
+	}
+
+	public function executesql($csql , $xdata)
+	{
+		$nreturn = 0;
+		$ste = $this->link->prepare($csql);
+		$params = [];
+		forEach($xdata as $row)
+		{
+			$params[] =  array_combine(array_map(fn($key) => ':'.$key,array_keys($row)),$row);
+		}
+		forEach($params as $q)
+		{
+			$nreturn = $ste->execute($q);
+		}
+		
+		return $nreturn;
+	}
+
+}
