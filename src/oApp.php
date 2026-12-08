@@ -50,17 +50,7 @@ class oApp {
 			mkdir(__DIR__."/conf",0775,true);	
 		}
 
-		//if ( ! file_exists(dirname(__dir__,1)."/conf/config.inc.conf") )
-		//{
-		//	$fo = fopen(dirname(__dir__,1)."/conf/config.inc.conf","w");
-		//	fclose($fo);
-		//	file_put_contents(dirname(__dir__,1)."/conf/config.inc.conf","host=localhost".PHP_EOL , FILE_APPEND | LOCK_EX);
-		//	file_put_contents(dirname(__dir__,1)."/conf/config.inc.conf","db=".PHP_EOL , FILE_APPEND | LOCK_EX);
-		//	file_put_contents(dirname(__dir__,1)."/conf/config.inc.conf","port=3306".PHP_EOL , FILE_APPEND | LOCK_EX);
-		//	file_put_contents(dirname(__dir__,1)."/conf/config.inc.conf","userdb=".PHP_EOL , FILE_APPEND | LOCK_EX);
-		//	file_put_contents(dirname(__dir__,1)."/conf/config.inc.conf","passdb=".PHP_EOL , FILE_APPEND | LOCK_EX);
-		//}
-
+		 
 		//Setup memory awal yang digunakan
 		ini_set("memory_limit",$setmem);
 
