@@ -8,24 +8,24 @@ use Exception;
 
 class oApp {
 	
-	private $schemaCache = [];
+	private array $schemaCache = [];
 	private $methods;
-	public  $link;
+	public  ?PDO $link = null;
 	
-	public $cSql = '';
-	public $host = '';
-	public $port = '';
-	public $userdb = '';
-	public $db = '';
-	public $passdb = '';
-	public $idapp = '';
-	public $dsn = '';
-	public $oData = [];
-	public $bulksql=[];
-	public $result_bulk_sql=[];
-	public $bulk_sql_error=[];
+	public string $cSql = '';
+	public string $host = '';
+	public string $port = '';
+	public string $userdb = '';
+	public string $db = '';
+	public string $passdb = '';
+	public string $idapp = '';
+	public string $dsn = '';
+	public array $oData = [];
+	public array $bulksql=[];
+	public array $result_bulk_sql=[];
+	public array $bulk_sql_error=[];
 
-	public function __construct($idapp='',$host='127.0.0.1',$udb='root',$pwddb='',$db='',$port='3306',$setmem='128M',$lconnect = true) 
+	public function __construct(string $idapp='',string $host='127.0.0.1',string $udb='root',string $pwddb='',string $db='',string $port='3306',string $setmem='128M',bool $lconnect = true) 
 	{
 	 
 		$this->cSql = '';
