@@ -8,11 +8,21 @@ class oApp {
 	private $schemaCache = [];
 	private $methods;
 	public  $link;
- 
- 
 	
+	public $cSql = '';
+	public $host = '';
+	public $port = '';
+	public $userdb = '';
+	public $db = '';
+	public $passdb = '';
+	public $idapp = '';
+	public $dsn = '';
+	public $oData = [];
+	public $bulksql=[];
+	public $result_bulk_sql=[];
+	public $bulk_sql_error=[];
 
-	public function __construct($idapp='',$host='127.0.0.1',$udb='root',$pwddb='',$db='',$port='3306',$setmem='128M') 
+	public function __construct($idapp='',$host='127.0.0.1',$udb='root',$pwddb='',$db='',$port='3306',$setmem='128M',$lconnect = true) 
 	{
 	 
 		$this->cSql = '';
@@ -35,9 +45,9 @@ class oApp {
     		exit;
 		});
 
-		if ( ! file_exists('conf'))
+		if ( ! file_exists(__DIR__.'/conf'))
 		{
-			mkdir("conf",0775,true);	
+			mkdir(__DIR__."/conf",0775,true);	
 		}
 
 		//if ( ! file_exists(dirname(__dir__,1)."/conf/config.inc.conf") )
@@ -55,7 +65,9 @@ class oApp {
 		ini_set("memory_limit",$setmem);
 
 		//Bentuk property koneksi  ke data base 
+		if ( $lconnect ) {
 		$this->connect();
+		}
 	}
 	
 	public  function test()
@@ -75,9 +87,12 @@ class oApp {
 			$this->link = new PDO($this->dsn,$this->userdb,$this->passdb,
 			[
 				PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,     // Aktifkan error mode exception
-				PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC // Ambil data sebagai array asosiatif
+				PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, // Ambil data sebagai array asosiatif
+				PDO::ATTR_CASE => PDO::CASE_LOWER  // agar nama kolom dari table konsisten selelu hurf kecil
+				 
 			]);
-
+			
+			 
 			return true;
 
 		}catch (PDOException $e) 
@@ -159,26 +174,27 @@ class oApp {
 	}
 
 
-	public  function ptable_to_array($sql)
+	public  function ptable_to_array($sql=null)
 	{
-		if ( $this->connect() )
+		if ( ! $this->link ) {return array("status"=>0,"msg"=>"Link tidak tersedia"); }
+		
+		if ( ! empty($sql) )
 		{
-			$response = array();
-			if ( $rest = $this->link->query($sql) )
-			{
-				while ( $brs =  $rest->fetch(PDO::FETCH_ASSOC) )
+			$rest = $this->link->query($sql) ;
+			if ($rest === false  )
 				{
-					array_push($response,$brs);
+					$errorInfo = $this->link->errorInfo();
+        			return array("status" => 0, "msg" => "Query Error: " . $errorInfo[2]);
 				}
-				// Baris ini akan membersihkan sisa result set dari MySQL 
-				// sehingga koneksi database tidak terkunci (mencegah out of sync).
-				$rest->closeCursor(); 
-			} 
+			$response = $rest->fetchAll(PDO::FETCH_ASSOC);
+			$rest->closeCursor(); 
 			return 	 $response;
 		}else
 		{
-			return "Gagale konek ke servers";
+			return array("status"=>0,"msg"=>"Perintah query is null "); 
 		}
+		 
+		 
 	} #end of myobj_table_to_array
 
 
