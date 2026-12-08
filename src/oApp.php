@@ -2,6 +2,8 @@
 namespace Libams;
 
 use \PDO; //wajib jika menggunakan PDO connection
+use PDOException;
+use Exception;
 
 class oApp {
 	
