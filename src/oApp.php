@@ -309,6 +309,10 @@ class oApp {
 	
 	public function remove_special_char($cVars)
     {
+		if ( $cVars === '' )
+		{
+			return '';
+		}
 		$creturn = trim(str_replace(array('&'),' dan ',$cVars));
     	return trim(str_replace(array('/','#','$','&','@','!','/','<','>','%'),' ',$creturn));
     }
