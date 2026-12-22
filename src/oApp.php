@@ -392,7 +392,7 @@ class oApp {
 				$writer->startElement($key);
 				
 				// Amankan nilai dari karakter khusus XML seperti &, <, >
-				$writer->text($value ?? ''); 
+				$writer->text((string) $value ?? ''); 
 				
 				$writer->endElement(); // Menutup tag kolom
 			}
